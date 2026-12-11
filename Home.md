@@ -38,7 +38,7 @@ Click a video in your browser and it plays in mpv with a real UI, auto subtitles
 
 ```bash
 npm ci
-npm test                 # node --test, 767 tests
+npm test                 # node --test, 773 tests
 npm run tokens:check     # token parity across CSS, Lua, HTML, and Inno Setup
 npm run lint:js          # ESLint over extension, host, and scripts
 npm run lint:manifest    # manifest and icon checks
