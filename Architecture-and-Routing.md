@@ -4,7 +4,7 @@ How the pieces fit together and how a stream gets picked. Written for contributo
 
 [Home](Home) · [Architecture and Routing](Architecture-and-Routing) · [Keybinds and Configuration](Keybinds-and-Configuration) · [Troubleshooting and Telemetry](Troubleshooting-and-Telemetry)
 
-**On this page:** [Four layers](#four-layers) · [Click to first frame](#click-to-first-frame) · [How it picks the right stream](#how-it-picks-the-right-stream) · [Discounted Gaussian Thompson sampling](#discounted-gaussian-thompson-sampling) · [Universal Title](#universal-title) · [Split audio and protected streams](#split-audio-and-protected-streams) · [YouTube and yt-dlp sites](#youtube-and-yt-dlp-sites) · [Subtitles](#subtitles)
+**On this page:** [Four layers](#four-layers) · [Click to first frame](#click-to-first-frame) · [Frame-owned handoff and browser return](#frame-owned-handoff-and-browser-return) · [How it picks the right stream](#how-it-picks-the-right-stream) · [Discounted Gaussian Thompson sampling](#discounted-gaussian-thompson-sampling) · [Universal Title](#universal-title) · [Split audio and protected streams](#split-audio-and-protected-streams) · [YouTube and yt-dlp sites](#youtube-and-yt-dlp-sites) · [Subtitles](#subtitles)
 
 <img src="https://raw.githubusercontent.com/nihal6886/enhanced-mpv/main/docs/media/flow.svg" alt="Click, plan, play: the popup, Alt+M or context menu launches, the host scores and probes streams and builds a failover ladder, then mpv opens with headers, audio and subtitles" width="100%" />
 
@@ -12,9 +12,9 @@ How the pieces fit together and how a stream gets picked. Written for contributo
 
 | Layer | Folder | Role |
 |---|---|---|
-| 1. Extension | `browser-extension/` | Captures, scores, and dedupes streams in the browser, then hands off over native messaging |
-| 2. Native host | `native-host/` | Guards token expiry, plans and probes streams, relays protected media, and drives mpv over IPC |
-| 3. mpv runtime | `mpv-config/` | Loader, failover and live catch-up, subtitles, and the player UI |
+| 1. Extension | `browser-extension/` | Captures, scores, and dedupes streams in the browser, tracks frame ownership, and hands off over native messaging |
+| 2. Native host | `native-host/` | Guards token expiry, pipelines probes (`probe-race.js`), supervises handoff sessions (`handoff-session.js`), relays protected/MSE media (`stream-relay.js`, `mse-relay.js`, `audio-relays.js`), and drives mpv over IPC |
+| 3. mpv runtime | `mpv-config/` | Paper & Ink loader (`loading-screen.lua`), handoff & `Ctrl+Alt+B` return (`playback-handoff.lua`), HiDPI `window-fit.lua`, failover and live catch-up, subtitles, and the player UI |
 | 4. Design tokens | `shared/` | `tokens.json` is generated into CSS, Lua, the onboarding page, and the installer so every surface matches. CI fails if they drift |
 
 ```mermaid
@@ -33,16 +33,16 @@ flowchart LR
   subgraph L2["Layer 2 · Native host (native-host/)"]
     TH["token-horizon.js<br/><i>expiry guard</i>"]
     PC["prepare-cache.js<br/>resolve-cache.js"]
-    SP["stream-plan.js<br/>players.js<br/>origin-strategy.js<br/><i>ladder, standby reuse, Thompson sampling</i>"]
-    IPC["ipc-batch.js<br/><i>pipelined JSON IPC</i>"]
-    SR["stream-relay.js<br/><i>127.0.0.1 auth relay<br/>SSAI, header strip, MSE tee, RAM ring</i>"]
+    SP["stream-plan.js · probe-race.js<br/>players.js · origin-strategy.js<br/><i>ladder, standby reuse, Thompson sampling</i>"]
+    IPC["ipc-batch.js · handoff-session.js<br/><i>pipelined JSON IPC & handoff</i>"]
+    SR["stream-relay.js · mse-relay.js<br/>audio-relays.js · relay-window.js<br/><i>127.0.0.1 auth relay, sendRelayBody,<br/>SSAI, header strip, MSE tee, RAM ring</i>"]
   end
 
   subgraph L3["Layer 3 · mpv runtime (mpv-config/)"]
-    LD["loading-screen.lua<br/><i>refresh-rate loader</i>"]
-    SC["stream-controller.lua<br/><i>AV watch, 1.025x live catchup, failover</i>"]
+    LD["loading-screen.lua<br/><i>direct reveal / Paper & Ink loader</i>"]
+    SC["stream-controller.lua · playback-handoff.lua<br/><i>AV watch, 1.025x live catchup,<br/>failover, Ctrl+Alt+B return</i>"]
     SUB["smart-sub-manager.lua<br/>sub-evaluator.lua"]
-    UI["modernz.lua<br/>thumbfast.lua<br/>player-menus.lua"]
+    UI["modernz.lua · thumbfast.lua<br/>player-menus.lua · window-fit.lua"]
   end
 
   subgraph L4["Layer 4 · Design tokens (shared/)"]
@@ -112,14 +112,14 @@ sequenceDiagram
   rect rgba(182,229,72,0.10)
     Note over User,MPV: Phase 2 · Click and plan
     User->>Ext: Click Launch or Alt+M
-    Ext->>Ext: TAKEOVER_PAUSE, pause and mute tab video
-    Ext->>Host: launchPlan
+    Ext->>Ext: Bind owning frame/element; pause promptly during page extraction
+    Ext->>Host: launchPlan (with handoff metadata when live)
     alt Fresh cached plan
       Host->>Plan: Reuse cached plan
     else Browser manifestBody or live direct
       Host->>Plan: Use captured manifest or live evidence
     else No usable cache
-      Host->>Plan: Probe candidates, then rank playback strategies
+      Host->>Plan: Pipelined probe race, then rank playback strategies
     end
     Plan-->>Host: Ladder + paired audio (HLS, DASH, MP4, or non-DRM MSE relay) + subtitles
   end
@@ -128,33 +128,44 @@ sequenceDiagram
     Note over User,MPV: Phase 3 · Launch
     alt Live standby mpv available
       Host->>MPV: Reuse standby over IPC
-    else Cold start
-      Host->>MPV: Spawn with --force-window=immediate, icc-cache and lavf probe bounds
+    else Cold start (or live frame-owned handoff)
+      Host->>MPV: Spawn muted for live handoff or visible with --force-window=immediate, icc-cache
     end
-    Note over Host,MPV: VTT/TTML to SRT materialization starts in parallel with mpv spawn
-    MPV->>MPV: Loader appears on first tick
+    Note over Host,MPV: VTT/TTML to SRT materialization runs in parallel with mpv spawn
+    MPV->>MPV: Paper & Ink loader for paused/cold/subsequent entries; suppressed for live handoff
     Host-->>Ext: event started
   end
 
   rect rgba(244,120,184,0.10)
-    Note over User,MPV: Phase 4 · Attach in parallel
+    Note over User,MPV: Phase 4 · Attach in parallel & align handoff
     Host->>MPV: Open one persistent IPC session
-    par Resume
-      Host->>MPV: After the intended entry loads and duration is known, seek to the planned resume offset over IPC
+    par Resume / Handoff
+      Host->>MPV: Seek or align live handoff speed/position via playback-handoff.lua
     and Subtitles
-      Host->>MPV: Detect language on unlabeled SRTs, prioritize subtitleLangs (<= 8), batch sub-add
+      Host->>MPV: Detect language on unlabeled SRTs, prioritize subtitleLangs (<= 8), batch sub-add, recover frame cues on failure
     and Audio
-      Host->>MPV: audio-add for split HLS, DASH, MP4 via 127.0.0.1 relay when header-gated, SSAI, or disguised
+      Host->>MPV: audio-add for split HLS, DASH, MP4 via 127.0.0.1 relay (sendRelayBody) when header-gated, SSAI, or disguised
     end
   end
 
   rect rgba(142,146,143,0.10)
-    Note over User,MPV: Phase 5 · First frame
-    MPV-->>Host: First real frame
-    MPV->>MPV: Loader fades out
+    Note over User,MPV: Phase 5 · First frame & direct reveal
+    MPV-->>Host: First real frame / moving handoff acknowledged
+    MPV->>MPV: Direct reveal on live handoff, or Paper & Ink curtain lift
+    MPV->>MPV: window-fit.lua applies HiDPI-aware one-time fit
     Host-->>Ext: event first-frame
   end
 ```
+
+## Frame-owned handoff and browser return
+
+When a playing `<video>` element is selected in the popup, Enhanced MPV keeps the browser playback running smoothly while mpv resolves and aligns the stream in the background:
+
+1. **Frame binding & prompt media yielding.** `background.js` binds the launch port to the originating `frameId` and element (`content.js`). During page extraction, the browser pauses promptly so extraction does not race visible playback. For custom MSE streams, `media-hook.js` and `mse-relay.js` keep the browser producer running and mute only its audio while continuing to tee chunks to the loopback relay.
+2. **Moving-video gate & alignment (`handoff-session.js`, `playback-handoff.lua`).** Before cutting over, mpv must report `vo-configured`, `video-frame-info`, and two increasing `time-pos` samples (`sample` in `playback-handoff.lua`). Seekable media aligns to the browser's live timestamp (`seek` + rate transfer); append-only MSE relays align by temporarily pacing or catching up (`delta <= 8 s`). Same-source startup failovers preserve frame ownership across permitted rungs.
+3. **Direct reveal vs. Paper & Ink loader (`loading-screen.lua`).** Live frame-owned handoffs suppress the Paper & Ink curtain for that owned entry and reveal the synchronized moving picture directly once committed. Paused launches, cold non-owned launches, and subsequent playlist entries keep the 60–144 Hz Paper & Ink loader and curtain-lift reveal.
+4. **Reversible `Ctrl+Alt+B` return.** Pressing <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> in an owned mpv window (`enhanced-mpv-browser-return`) pauses mpv and sends the current timestamp and playback rate back to the originating `<video>`. Once the browser acknowledges playback, mpv quits cleanly. If the tab navigated away, the element was replaced, or browser `play()` is rejected, mpv resumes playback and shows `"Browser playback unavailable"`.
+5. **HiDPI window fit (`window-fit.lua`).** `window-fit.lua` observes `video-out-params` (`dw`, `dh`, `rotate`) and `osd-dimensions` margins to compute the exact fitted `current-window-scale` once per dimension change, accounting for backing DPI without fighting maximized/fullscreen windows or later manual resizes.
 
 ## How it picks the right stream
 
@@ -270,9 +281,10 @@ Weights can be recalibrated offline from your own launch telemetry with `node sc
 
 ### HLS failover and the MSE relay
 
-- **Ladder.** The winner is rung one. If it dies, mpv moves to the next rung. The page itself stays as the last rung so a fresh signature can be minted (`pageRung` in the config).
-- **Split HLS.** Video-only and audio-only tracks are paired, and the pair survives verification, promotion, demotion and MSE quality switches. Split audio is re-bound on quality upgrades.
-- **Custom MSE.** When a page feeds `SourceBuffer.appendBuffer` with zero HTTP URLs and no `mediaKeys`, `media-hook.js` tees the init segment and chunks on demand into a chunked `127.0.0.1` progressive relay (`startMseStreamRelay` in `stream-relay.js`). It is forward-only, so seeking is not available, and writes past a 16 MiB backpressure cap drop chunks instead of evicting open relays.
+- **Ladder & pre-first-frame 403 failover.** The winner is rung one. If it dies, mpv moves to the next rung, and the page itself stays as the last rung so a fresh signature can be minted (`pageRung` in the config). When a planned launch hits a pre-first-frame HTTP 403/401/404 or early playback failure, the extension refreshes live tab captures and fails over through page extraction and `yt-dlp`.
+- **Split HLS.** Video-only and audio-only tracks are paired, and the pair survives verification, promotion, demotion and MSE quality switches. Split audio is re-bound on quality upgrades via `audio-relays.js`.
+- **Instant relay classification (`sendRelayBody`).** `stream-relay.js` classifies in-flight upstream HTTP responses byte-by-byte as HLS playlists or binary media segments (`sendRelayBody`), stripping disguised image headers (`PNG`, `JPEG`, `GIF`, `BMP`) and buffering protected playlists/segments in `relay-window.js` without blocking startup.
+- **Custom MSE.** When a page feeds `SourceBuffer.appendBuffer` with zero HTTP URLs and no `mediaKeys`, `media-hook.js` tees the init segment and chunks on demand into a chunked `127.0.0.1` progressive relay (`startMseStreamRelay` in `stream-relay.js` / `mse-relay.js`). It is forward-only, keeps the browser decoder running while muted during handoff, and drops excess chunks past the `16 MiB` `writableLength` cap instead of evicting live paused relays.
 - **Live streams.** `stream-controller.lua` applies a `1.025x` catch-up with hysteresis: speed up above 5.0 s of demuxer cache, return to `1.0x` at or below 2.5 s.
 
 ## Discounted Gaussian Thompson sampling
@@ -353,6 +365,6 @@ On `file-loaded`, `smart-sub-manager.lua` finds subtitles in this order. Nothing
 
 Cloud lookup is optional. Local files and captured web `vtt` and `srt` can be used without a cloud account. Add a free [OpenSubtitles API key](https://www.opensubtitles.com/en/consumers) in the extension settings to enable hash search.
 
-Browser-captured subtitles preserve DOM/player labels, detect language from dialogue text when URLs are unlabeled, prioritize subtitleLangs (capped at 8 tracks), and prepare sidecars in parallel with planned mpv startup. ASS and SSA tracks retain their format.
+Browser-captured subtitles preserve DOM/player labels, detect language from dialogue text when URLs are unlabeled, prioritize `subtitleLangs` (capped at 8 tracks), and prepare sidecars in parallel with planned mpv startup. ASS and SSA tracks retain their format. In **v1.8.0**, late subtitles discovered after launch are captured and attached after `file-loaded`, and if a checked HTTP sidecar fails to download or returns empty, `recoverCaption` queries the originating live frame for readable `TextTrack` cues (inline WebVTT up to 256 KiB) before reporting a track unavailable.
 
 Related: [Keybinds and Configuration](Keybinds-and-Configuration) for the subtitle keys and the `preferredSubtitleLanguages` setting, and [Troubleshooting and Telemetry](Troubleshooting-and-Telemetry) for garbled-subtitle and auto-sync fixes.

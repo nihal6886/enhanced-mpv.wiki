@@ -14,11 +14,11 @@ All bindings live in [`mpv-config/input.conf`](https://github.com/nihal6886/enha
 
 | Key | Does | Key | Does |
 |---|---|---|---|
-| <kbd>Alt</kbd>+<kbd>M</kbd> | Launch from the browser | <kbd>q</kbd> | Quality menu |
-| <kbd>Shift</kbd>+<kbd>Q</kbd> | Sources and mirrors | <kbd>Alt</kbd>+<kbd>S</kbd> | Search cloud subtitles |
-| <kbd>Alt</kbd>+<kbd>Y</kbd> | Auto-sync subtitles | <kbd>Alt</kbd>+<kbd>R</kbd> | Reload stream at this time |
-| <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Park the player | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Stream inspector HUD |
-| <kbd>1</kbd> to <kbd>5</kbd> | Speed presets | <kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>6</kbd> | Anime4K presets |
+| <kbd>Alt</kbd>+<kbd>M</kbd> | Launch from the browser | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Return playback to browser |
+| <kbd>q</kbd> | Quality menu | <kbd>Shift</kbd>+<kbd>Q</kbd> | Sources and mirrors |
+| <kbd>Alt</kbd>+<kbd>S</kbd> | Search cloud subtitles | <kbd>Alt</kbd>+<kbd>Y</kbd> | Auto-sync subtitles |
+| <kbd>Alt</kbd>+<kbd>R</kbd> | Reload stream at this time | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Park the player |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Stream inspector HUD | <kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>6</kbd> | Anime4K presets |
 
 ### Full list
 
@@ -28,6 +28,7 @@ All bindings live in [`mpv-config/input.conf`](https://github.com/nihal6886/enha
 | Input | Action |
 |---|---|
 | <kbd>Alt</kbd>+<kbd>M</kbd> (browser) | Launch the active tab's video in Enhanced MPV |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Return playback from an owned mpv window to the originating browser `<video>` element |
 | Left click / <kbd>Space</kbd> / <kbd>p</kbd> | Play / pause |
 | Double-click / middle click / <kbd>f</kbd> / <kbd>Enter</kbd> / <kbd>Alt</kbd>+<kbd>Enter</kbd> | Toggle fullscreen (`Esc` exits) |
 | Wheel / <kbd>9</kbd> / <kbd>0</kbd> | Volume 5 (`Shift+Wheel` for 10) |
@@ -209,6 +210,8 @@ Everything lives in `~/.enhanced-mpv/` unless `ENHANCED_MPV_CONFIG_DIR` points e
 | Variable | Effect |
 |---|---|
 | `ENHANCED_MPV_CONFIG_DIR` | Relocates the directory above |
+| `XDG_CONFIG_HOME` | POSIX mpv config directory (`$XDG_CONFIG_HOME/mpv`, defaults to `~/.config/mpv`) used by `install.sh`, `doctor.js`, and `registration.js` |
+| `XDG_CACHE_HOME` | POSIX resolve cache directory (`$XDG_CACHE_HOME`, defaults to `~/.cache`) used by `resolve-cache.js` |
 | `ENHANCED_MPV_IPC_PATH` | Overrides the mpv IPC pipe or socket path |
 | `YT_DLP_PATH` | First choice when the host looks for `yt-dlp` |
 | `LUA_BIN` | Lua interpreter for the Lua-backed tests (development only) |

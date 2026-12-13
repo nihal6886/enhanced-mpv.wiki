@@ -1,4 +1,4 @@
-**Enhanced MPV**
+**Enhanced MPV (v1.8.0)**
 
 - [Home](Home)
 - [Architecture and Routing](Architecture-and-Routing)

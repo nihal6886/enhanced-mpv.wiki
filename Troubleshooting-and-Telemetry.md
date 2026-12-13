@@ -78,6 +78,10 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> in the player. It shows the 
 | Queue does nothing | The first window must be an Enhanced MPV instance. `doctor` shows `ipc (live)` while playing |
 | Auto-sync fails | Install `ffsubsync` (`pip install ffsubsync`) or `alass`. Local files with external subtitles only |
 | Split HLS has no audio | Check `last-launch.log` for `planned split audio attached=` and look at the player's audio track list |
+| `Ctrl+Alt+B` shows "Browser playback unavailable" | The originating tab navigated away, the `<video>` element was replaced, the stream is unseekable, or the browser rejected `play()`. mpv keeps playing so you do not lose your place |
+| Pre-first-frame 403 / expired link | Enhanced MPV automatically retries via live tab re-capture and the `yt-dlp` page rung when enabled (`pageRung: true`). Use **Fallback via yt-dlp** in the popup if a site rotates tokens faster than the launch |
+| Checked subtitle missing after launch | Late subtitles attach after `file-loaded`, and `recoverCaption` reads cues from the live frame when a sidecar download fails. Encrypted or canvas-rendered captions have no readable text |
+| Window too big or tiny on HiDPI displays | `window-fit.lua` applies a one-time VO-scaled resize once decoded dimensions stabilize, while deferring maximized/fullscreen windows and yielding to manual resizes |
 
 ## Platform notes
 
@@ -101,7 +105,7 @@ node native-host/doctor.js
 bash -n scripts/install.sh
 ```
 
-`install.sh` was syntax checked on Windows with Git Bash and has not been executed on Linux or macOS. `window-icon.lua` exits unless LuaJIT FFI reports Windows, so the window icon is Windows-only. The native host selects a filesystem IPC socket and per-platform native messaging manifest directories on Unix.
+`install.sh` was syntax checked on Windows with Git Bash and has not been executed on Linux or macOS. `window-icon.lua` exits unless LuaJIT FFI reports Windows, so the window icon is Windows-only. On POSIX platforms, `install.sh`, `doctor.js`, `registration.js`, and `resolve-cache.js` follow `XDG_CONFIG_HOME` (`~/.config/mpv`) and `XDG_CACHE_HOME` (`~/.cache`), and the native host selects a filesystem IPC socket and per-platform native messaging manifest directories.
 
 **Firefox.** The XPI is packaged, but CI does not launch Firefox. Unverified areas are service-worker lifetime, `extraHeaders` and MAIN-world scripts. To test: install `dist/enhanced-mpv-firefox.xpi`, open `about:debugging`, then try launch, quality switching, `webRequest` header capture and MAIN-world extraction. Record the browser and OS versions with the result. See [`docs/platform-support.md`](https://github.com/nihal6886/enhanced-mpv/blob/main/docs/platform-support.md).
 

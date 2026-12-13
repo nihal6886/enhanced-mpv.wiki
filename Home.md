@@ -1,6 +1,6 @@
 # Enhanced MPV Wiki
 
-Click a video in your browser and it plays in mpv with a real UI, auto subtitles and stream failover. This wiki holds the reference material that the [README](https://github.com/nihal6886/enhanced-mpv#readme) keeps short. It documents **v1.7.3**.
+Click a video in your browser and it plays in mpv with a real UI, auto subtitles and stream failover. This wiki holds the reference material that the [README](https://github.com/nihal6886/enhanced-mpv#readme) keeps short. It documents **v1.8.0**.
 
 [Home](Home) · [Architecture and Routing](Architecture-and-Routing) · [Keybinds and Configuration](Keybinds-and-Configuration) · [Troubleshooting and Telemetry](Troubleshooting-and-Telemetry)
 
@@ -18,9 +18,9 @@ Click a video in your browser and it plays in mpv with a real UI, auto subtitles
 
 ## Pages
 
-- **[Architecture and Routing](Architecture-and-Routing).** The four layers, the click-to-first-frame sequence, the stream scorer (gates, weights, tiers), discounted Gaussian Thompson sampling with per-rung credit, Universal Title, split audio, MSE relay and HLS failover, the yt-dlp resolver and the subtitle pipeline.
-- **[Keybinds and Configuration](Keybinds-and-Configuration).** Every keybind, every `~/.enhanced-mpv/config.json` key with its default, the three mpv profiles and the Anime4K presets.
-- **[Troubleshooting and Telemetry](Troubleshooting-and-Telemetry).** `doctor.js`, `last-launch.log`, `summarize-launch-data.js`, the <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> HUD, common symptoms and fixes, platform notes and uninstall.
+- **[Architecture and Routing](Architecture-and-Routing).** The four layers, the click-to-first-frame sequence, frame-owned browser handoff and `Ctrl+Alt+B` return, direct reveal vs. Paper & Ink loader behavior, the stream scorer (gates, weights, tiers), discounted Gaussian Thompson sampling with per-rung credit, Universal Title, split audio, instant `sendRelayBody` classification, MSE relay, pre-first-frame HTTP 403 failover, and the subtitle + live-frame caption recovery pipeline.
+- **[Keybinds and Configuration](Keybinds-and-Configuration).** Every keybind (including <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> browser return), every `~/.enhanced-mpv/config.json` key with its default, the three mpv profiles, POSIX/XDG paths, and the Anime4K presets.
+- **[Troubleshooting and Telemetry](Troubleshooting-and-Telemetry).** `doctor.js`, `last-launch.log`, `summarize-launch-data.js`, the <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> HUD, handoff/caption/403 symptoms and fixes, Windows & POSIX/XDG platform notes, and uninstall.
 
 ## How it differs from stock mpv
 
@@ -28,17 +28,18 @@ Click a video in your browser and it plays in mpv with a real UI, auto subtitles
 |---|---|---|---|
 | **Stream capture and auth** | Copy URLs and headers by hand | Locked in the tab | Cross-frame sniffer that keeps per-iframe `Referer`, `Origin`, `Cookie`, `User-Agent` |
 | **Split audio and disguised segments** | Manual `--audio-file` | In-tab only | Pairs video-only and audio-only tracks, relays protected streams locally, strips fake image headers. See [how](Architecture-and-Routing#split-audio-and-protected-streams) |
-| **Expiring signed URLs** | 403 once the token dies | Tab-bound | `token-horizon.js` reads the expiry already inside the URL and skips preparing manifests about to die. The page stays as the last failover rung to mint a fresh signature |
+| **Browser handoff & return** | Paste URLs, no return path | Locked in the tab | Frame-owned handoff transfers speed, position, and mute state once moving video is verified; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> returns playback to the originating `<video>` |
+| **Expiring signed URLs** | 403 once the token dies | Tab-bound | `token-horizon.js` skips preparing expiring manifests; pre-first-frame 403s fail over through page extraction and `yt-dlp`, and the page stays as the last rung |
 | **Origin routing** | None | Single CDN | `player-taxonomy.js` classifies CDN/player archetypes and feeds discounted Thompson sampling in `origin-strategy.js` to rank playback strategies for that host |
-| **Startup and IPC** | Cold process per URL | Instant | Speculative `prewarm` / `prepare`, lazy standby mpv reuse, persistent pipelined IPC (`ipc-batch.js`), icc-cache, and bounded lavf probes |
-| **Subtitles** | Manual load | Site-dependent | Local scan, OpenSubtitles hash lookup, and a candidate scorer. See [how](Architecture-and-Routing#subtitles) |
-| **UI and loading** | Minimal OSC | Site player | ModernZ, thumbfast, and a custom loader that follows your display refresh rate (60 to 144 Hz) |
+| **Startup and IPC** | Cold process per URL | Instant | Pipelined startup (`probe-race.js`), instant byte-level relay classification (`sendRelayBody`), standby reuse, `ipc-batch.js`, `icc-cache`, and prompt browser pause / MSE mute handling |
+| **Subtitles** | Manual load | Site-dependent | Local scan, OpenSubtitles hash lookup, candidate scorer, late-subtitle capture after launch, and live-frame caption recovery (`recoverCaption`). See [how](Architecture-and-Routing#subtitles) |
+| **UI, window fit & loading** | Minimal OSC | Site player | ModernZ, thumbfast, HiDPI `window-fit.lua`, Paper & Ink popup deck, direct reveal on synchronized live handoffs, and the 60–144 Hz Paper & Ink loader for paused, cold, and subsequent entries |
 
 ## Development and verification
 
 ```bash
 npm ci
-npm test                 # node --test, 782 tests
+npm test                 # node --test, 848 tests
 npm run tokens:check     # token parity across CSS, Lua, HTML, and Inno Setup
 npm run lint:js          # ESLint over extension, host, and scripts
 npm run lint:manifest    # manifest and icon checks
