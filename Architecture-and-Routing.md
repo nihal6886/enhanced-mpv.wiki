@@ -105,14 +105,14 @@ sequenceDiagram
     User->>Ext: Hover Launch button or active playback
     Ext->>Host: prepare hint, optional standby mpv pre-warm
     Note right of Ext: Skipped if token expiry is near
-    Host->>Plan: Detached worker probes top candidates
-    Plan-->>Host: Plan facts cached for 60 s
+    Host->>Plan: Detached worker pre-resolves the extractor page, keyed per page
+    Plan-->>Host: Plan facts cached until the signed URL expires
   end
 
   rect rgba(182,229,72,0.10)
     Note over User,MPV: Phase 2 · Click and plan
     User->>Ext: Click Launch or Alt+M
-    Ext->>Ext: Bind owning frame/element; pause promptly during page extraction
+    Ext->>Ext: Bind owning frame/element; pause frame 0 before the host spawns
     Ext->>Host: launchPlan (with handoff metadata when live)
     alt Fresh cached plan
       Host->>Plan: Reuse cached plan
@@ -132,7 +132,8 @@ sequenceDiagram
       Host->>MPV: Spawn muted for live handoff or visible with --force-window=immediate, icc-cache
     end
     Note over Host,MPV: VTT/TTML to SRT materialization runs in parallel with mpv spawn
-    MPV->>MPV: Paper & Ink loader for paused/cold/subsequent entries; suppressed for live handoff
+    MPV->>MPV: Paper & Ink loader for paused/cold/subsequent entries, suppressed for live handoff
+    Note over MPV: A page that already answered the pause reveals at its first ready frame
     Host-->>Ext: event started
   end
 
@@ -343,7 +344,8 @@ A video-only HLS, DASH, or progressive stream is paired with the best audio-only
 For pages [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (YouTube, Instagram, TikTok, Vimeo, Twitch, Reddit, X, Dailymotion, Bilibili, SoundCloud, Niconico), the clean page URL beats raw chunk URLs. The host resolves it once and caches the answer, so the click usually finds the work already done.
 
 - **Resolve ahead of the click.** When the tab's behavior points at a launch (hover, active tab, playing video), the extension asks the host to pre-resolve in a detached worker.
-- **One extraction per video.** Lock files with stale-lock detection mean concurrent clicks share a single `yt-dlp` run, and a click that lands mid-resolve waits for it instead of starting another.
+- **One extraction per page.** Lock files with stale-lock detection mean concurrent clicks share a single `yt-dlp` run, and a click that lands mid-resolve joins it (waits up to 2 s) instead of starting another. The cache key is the YouTube video id, or a stable `u_<40hex>` hash of the normalized page URL for every other extractor. A route change or a closed tab cancels that tab's run, while a run another tab still shows survives.
+- **Warm clicks.** A click on a page that was pre-resolved opens the cached media in about 0.6 s (measured 595-1100 ms in Brave on Windows, against 8923 ms for the same page on a cold ladder). A YouTube `und` or itag-only audio track is read as the page's own track rather than a dubbed-language pick, so it keeps the warm entry.
 - **Cache that knows when to expire.** Results are keyed by video ID, capped at 64 entries, and expire at the signed URL's own deadline minus a 60 s margin.
 - **Extractor fallback.** If an extractor configuration fails, the host remembers it for an hour and tries the next one.
 - **Direct streams skip it.** Anything that already looks like `.m3u8`, `.mpd`, `.mp4`, `.mkv`, or `.webm` goes straight to mpv with no extraction.
@@ -365,6 +367,6 @@ On `file-loaded`, `smart-sub-manager.lua` finds subtitles in this order. Nothing
 
 Cloud lookup is optional. Local files and captured web `vtt` and `srt` can be used without a cloud account. Add a free [OpenSubtitles API key](https://www.opensubtitles.com/en/consumers) in the extension settings to enable hash search.
 
-Browser-captured subtitles preserve DOM/player labels, detect language from dialogue text when URLs are unlabeled, prioritize `subtitleLangs` (capped at 8 tracks), and prepare sidecars in parallel with planned mpv startup. ASS and SSA tracks retain their format. In **v1.8.0**, late subtitles discovered after launch are captured and attached after `file-loaded`, and if a checked HTTP sidecar fails to download or returns empty, `recoverCaption` queries the originating live frame for readable `TextTrack` cues (inline WebVTT up to 256 KiB) before reporting a track unavailable.
+Browser-captured subtitles preserve DOM/player labels, detect language from dialogue text when URLs are unlabeled, prioritize `subtitleLangs` (capped at 8 tracks), and prepare sidecars in parallel with planned mpv startup. A sidecar reply that is throttled (`429`), 5xx or an empty 200 is retried with a bounded backoff (250/900/2000 ms), YouTube `/api/timedtext` tracks are fetched one at a time instead of as a burst, and cue text already converted in the same host process is reused, so a second click in one session does not depend on the caption CDN. ASS and SSA tracks retain their format. In **v1.8.0**, late subtitles discovered after launch are captured and attached after `file-loaded`, and if a checked HTTP sidecar fails to download or returns empty, `recoverCaption` queries the originating live frame for readable `TextTrack` cues (inline WebVTT up to 256 KiB) before reporting a track unavailable.
 
 Related: [Keybinds and Configuration](Keybinds-and-Configuration) for the subtitle keys and the `preferredSubtitleLanguages` setting, and [Troubleshooting and Telemetry](Troubleshooting-and-Telemetry) for garbled-subtitle and auto-sync fixes.

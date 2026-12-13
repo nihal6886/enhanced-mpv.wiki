@@ -80,7 +80,7 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> in the player. It shows the 
 | Split HLS has no audio | Check `last-launch.log` for `planned split audio attached=` and look at the player's audio track list |
 | `Ctrl+Alt+B` shows "Browser playback unavailable" | The originating tab navigated away, the `<video>` element was replaced, the stream is unseekable, or the browser rejected `play()`. mpv keeps playing so you do not lose your place |
 | Pre-first-frame 403 / expired link | Enhanced MPV automatically retries via live tab re-capture and the `yt-dlp` page rung when enabled (`pageRung: true`). Use **Fallback via yt-dlp** in the popup if a site rotates tokens faster than the launch |
-| Checked subtitle missing after launch | Late subtitles attach after `file-loaded`, and `recoverCaption` reads cues from the live frame when a sidecar download fails. Encrypted or canvas-rendered captions have no readable text |
+| Checked subtitle missing after launch | Late subtitles attach after `file-loaded`, `recoverCaption` reads cues from the live frame when a sidecar download fails, and a throttled or empty caption reply is retried before the track is dropped. `last-launch.log` names the gate (`planned subtitle skipped=http-status 429`, `=empty`, `=storyboard`). Encrypted or canvas-rendered captions have no readable text |
 | Window too big or tiny on HiDPI displays | `window-fit.lua` applies a one-time VO-scaled resize once decoded dimensions stabilize, while deferring maximized/fullscreen windows and yielding to manual resizes |
 
 ## Platform notes
